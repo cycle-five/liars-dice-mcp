@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "liars-dice-mcp",
+  "main": "src/worker.ts",
+  "compatibility_date": "2025-12-01",
+  "migrate": [
+    { "tag": "v1", "new_classes": ["GameDO"] }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "GAME", "class_name": "GameDO" }
+    ]
+  },
+  "observability": { "enabled": true }
+}
