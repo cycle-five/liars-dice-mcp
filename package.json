@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p cli",
+    "test": "node --test cli/*.test.ts",
+    "play": "node cli/play.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
@@ -15,6 +17,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261201.1",
+    "@types/node": "^26.6.11",
     "typescript": "^5.7.0",
     "wrangler": "^4.20.0"
   }
