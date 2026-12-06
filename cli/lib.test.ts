@@ -93,6 +93,7 @@ test("formatState singular die", () => {
 test("formatRules", () => {
   assert.equal(formatRules({ ...rules, wilds: 1, first_bid_rule: "alternate" }), "Rules: 5 dice each, 1s wild, leader: alternate");
   assert.equal(formatRules({ ...rules, wilds: null, first_bid_rule: "alternate" }), "Rules: 5 dice each, no wilds, leader: alternate");
+  assert.equal(formatRules({ ...rules, dice_count: 1, wilds: null, first_bid_rule: "alternate" }), "Rules: 1 die each, no wilds, leader: alternate");
 });
 test("formatState includes rules", () => {
   assert.ok(formatState(state({ rules: { ...rules, wilds: 1 } }), "g").includes("1s wild"));

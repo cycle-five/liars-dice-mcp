@@ -155,7 +155,7 @@ const QUIT_HINT = "Type quit to leave.";
 
 export function formatRules(r: Rules): string {
   const wilds = r.wilds === null ? "no wilds" : `${r.wilds}s wild`;
-  return `Rules: ${r.dice_count} dice each, ${wilds}, leader: ${r.first_bid_rule}`;
+  return `Rules: ${diceN(r.dice_count)} each, ${wilds}, leader: ${r.first_bid_rule}`;
 }
 
 function formatReveal(r: RoundResult, me: Side, previous: boolean): string {
