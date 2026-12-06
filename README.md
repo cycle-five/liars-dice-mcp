@@ -33,7 +33,7 @@ Identity is a per-game token issued by `new_game` / `join_game`. The Durable Obj
 ```
 src/game.ts    pure game logic — no IO, unit-testable anywhere
 src/do.ts      GameDO: one Durable Object per game, the source of truth
-src/worker.ts  MCP server (agents/McpAgent) wiring tools to the DO
+src/worker.ts  stateless MCP server (agents createMcpHandler) wiring tools to the DO
 ```
 
 ## Deploy

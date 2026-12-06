@@ -3,8 +3,9 @@
   "name": "liars-dice-mcp",
   "main": "src/worker.ts",
   "compatibility_date": "2025-12-01",
-  "migrate": [
-    { "tag": "v1", "new_classes": ["GameDO"] }
+  "compatibility_flags": ["nodejs_compat"],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["GameDO"] }
   ],
   "durable_objects": {
     "bindings": [
