@@ -58,11 +58,17 @@ export function parseCommand(line: string): Command {
 export async function callTool<T>(
   url: string, name: string, args: object, fetchFn: typeof fetch = fetch,
 ): Promise<T> {
-  const res = await fetchFn(url, {
-    method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-  });
+  let res: Response;
+  try {
+    res = await fetchFn(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    });
+  } catch (e) {
+    const err = e as { message?: string; cause?: { message?: string } };
+    throw new Error(`network error: ${err.cause?.message ?? err.message ?? "request failed"}`);
+  }
   const body = await res.text();
   const dataLines = body.split("\n").filter((l) => l.startsWith("data:"));
   const raw = dataLines.length > 0 ? dataLines[dataLines.length - 1].slice(5).trim() : body;
@@ -76,6 +82,7 @@ export async function callTool<T>(
   } catch {
     throw new Error(`unexpected response (HTTP ${res.status})`);
   }
+  if (typeof rpc !== "object" || rpc === null) throw new Error(`unexpected response (HTTP ${res.status})`);
   if (rpc.error) throw new Error(rpc.error.message ?? "request failed");
   const text = rpc.result?.content?.[0]?.text;
   if (text === undefined) throw new Error(`empty response (HTTP ${res.status})`);
@@ -85,6 +92,40 @@ export async function callTool<T>(
   } catch {
     throw new Error(`unexpected tool output (HTTP ${res.status})`);
   }
+}
+
+export type Start =
+  | { kind: "new"; config: { dice_count?: number; first_bid_rule?: string; wilds?: number | null; starting_player?: string } }
+  | { kind: "join"; gameId: string }
+  | { kind: "usage"; message: string };
+
+export const USAGE = [
+  "usage:",
+  "  play new [--dice N] [--first RULE] [--wilds FACE] [--start p1|p2]",
+  "  play join <game_id>",
+].join("\n");
+
+export function parseArgs(argv: string[]): Start {
+  const usage = (message: string): Start => ({ kind: "usage", message });
+  const [cmd, ...rest] = argv;
+  if (cmd === "join") {
+    return rest.length === 1 ? { kind: "join", gameId: rest[0] } : usage("join needs exactly one game id");
+  }
+  if (cmd !== "new") return usage(cmd === undefined ? "missing command" : `unknown command "${cmd}"`);
+  const config: Extract<Start, { kind: "new" }>["config"] = {};
+  for (let i = 0; i < rest.length; i += 2) {
+    const flag = rest[i];
+    const value = rest[i + 1];
+    if (value === undefined) return usage(`${flag} needs a value`);
+    if (flag === "--dice" || flag === "--wilds") {
+      if (!/^\d+$/.test(value)) return usage(`${flag} needs an integer`);
+      if (flag === "--dice") config.dice_count = Number(value);
+      else config.wilds = Number(value);
+    } else if (flag === "--first") config.first_bid_rule = value;
+    else if (flag === "--start") config.starting_player = value;
+    else return usage(`unknown flag "${flag}"`);
+  }
+  return { kind: "new", config };
 }
 
 const dice = (d: number[]) => d.join(" ");

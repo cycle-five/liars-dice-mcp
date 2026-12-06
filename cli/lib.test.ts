@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  parseCommand, callTool, formatState, formatBidOk, formatCalled, formatJoined,
+  parseCommand, parseArgs, callTool, formatState, formatBidOk, formatCalled, formatJoined,
 } from "./lib.ts";
 import type { Board, Rules, State, BidOk, Called, Joined, RoundResult } from "./lib.ts";
 
@@ -126,4 +126,32 @@ test("formatJoined", () => {
   const out = formatJoined(j);
   for (const x of ["You are p2", "Your dice: 1 2", "5", "You bid first"]) assert.ok(out.includes(x), x);
   assert.ok(formatJoined({ ...j, first_bidder: "p1" }).includes("p1 bids first"));
+});
+
+test("callTool null body", async () => {
+  await assert.rejects(callTool("http://x", "t", {}, fakeFetch("null", 200)), (e: Error) => e.message.includes("200") && !(e instanceof TypeError));
+});
+test("callTool network error with cause", async () => {
+  const f = (async () => { throw new TypeError("fetch failed", { cause: new Error("ECONNREFUSED") }); }) as unknown as typeof fetch;
+  await assert.rejects(callTool("http://x", "t", {}, f), { message: "network error: ECONNREFUSED" });
+});
+test("callTool network error without cause", async () => {
+  const f = (async () => { throw new Error("boom"); }) as unknown as typeof fetch;
+  await assert.rejects(callTool("http://x", "t", {}, f), (e: Error) => e.message.startsWith("network error: ") && e.message.includes("boom"));
+});
+
+test("parseArgs new", () => {
+  assert.deepEqual(parseArgs(["new"]), { kind: "new", config: {} });
+  assert.deepEqual(
+    parseArgs(["new", "--dice", "3", "--wilds", "1", "--first", "loser_leads", "--start", "p1"]),
+    { kind: "new", config: { dice_count: 3, wilds: 1, first_bid_rule: "loser_leads", starting_player: "p1" } },
+  );
+});
+test("parseArgs join", () => {
+  assert.deepEqual(parseArgs(["join", "abc123"]), { kind: "join", gameId: "abc123" });
+});
+test("parseArgs usage", () => {
+  for (const a of [[], ["join"], ["frob"], ["new", "--dice"], ["new", "--dice", "x"], ["new", "--bogus", "1"]]) {
+    assert.equal(parseArgs(a).kind, "usage", JSON.stringify(a));
+  }
 });
