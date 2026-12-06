@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  parseCommand, parseArgs, callTool, formatState, formatBidOk, formatCalled, formatJoined,
+  parseCommand, parseArgs, callTool, formatState, formatBidOk, formatCalled, formatJoined, formatRules, USAGE, HELP,
 } from "./lib.ts";
 import type { Board, Rules, State, BidOk, Called, Joined, RoundResult } from "./lib.ts";
 
@@ -46,10 +46,6 @@ test("callTool JSON-RPC error", async () => {
   const b = '{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"bad"}}';
   await assert.rejects(callTool("http://x", "t", {}, fakeFetch(b)), { message: "bad" });
 });
-test("callTool fetch throws", async () => {
-  const f = (async () => { throw new Error("boom"); }) as unknown as typeof fetch;
-  await assert.rejects(callTool("http://x", "t", {}, f), (e: Error) => e.message.length > 0);
-});
 test("callTool non-JSON 502", async () => {
   await assert.rejects(callTool("http://x", "t", {}, fakeFetch("<html>oops</html>", 502)), (e: Error) => e.message.includes("502"));
 });
@@ -80,11 +76,31 @@ test("formatState awaiting join", () => {
   const out = formatState(state({ phase: "awaiting_join", your_dice: [], turn: null }), "G123");
   assert.ok(out.includes("Waiting for an opponent to join"));
   assert.ok(out.includes("G123"));
+  assert.ok(out.includes("Rules: 5 dice each, no wilds, leader: any"));
+});
+test("formatState header: full id only while awaiting join", () => {
+  const id = "a".repeat(64);
+  assert.ok(!formatState(state(), id).includes(id));
+  assert.ok(formatState(state({ phase: "game_over", winner: "p1", turn: null }), id).split("\n")[0] === "Round 1");
+});
+test("formatState bid history", () => {
+  const bids = [{ player: "p2" as const, count: 2, face: 3 }, { player: "p1" as const, count: 3, face: 3 }, { player: "p2" as const, count: 3, face: 6 }];
+  assert.ok(formatState(state({ bids }), "g").includes("Bids: p2 2×3, p1 3×3, p2 3×6"));
+});
+test("formatState singular die", () => {
+  assert.ok(formatState(state({ dice_counts: { p1: 3, p2: 1 } }), "g").includes("p2 has 1 die\n"));
+});
+test("formatRules", () => {
+  assert.equal(formatRules({ ...rules, wilds: 1, first_bid_rule: "alternate" }), "Rules: 5 dice each, 1s wild, leader: alternate");
+  assert.equal(formatRules({ ...rules, wilds: null, first_bid_rule: "alternate" }), "Rules: 5 dice each, no wilds, leader: alternate");
+});
+test("formatState includes rules", () => {
+  assert.ok(formatState(state({ rules: { ...rules, wilds: 1 } }), "g").includes("1s wild"));
 });
 test("formatState bidding", () => {
   const s = state({ bids: [{ player: "p2", count: 2, face: 4 }] });
   const out = formatState(s, "g");
-  for (const x of ["Your dice: 2 4 4", "p2 bid 2×4", "Your turn", "5"]) assert.ok(out.includes(x), x);
+  for (const x of ["Your dice: 2 4 4", "Bids: p2 2×4", "Your turn", "p2 has 5 dice", "Round 1"]) assert.ok(out.includes(x), x);
   const o2 = formatState(state({ bids: s.bids, turn: "p2" }), "g");
   assert.ok(o2.includes("Waiting on p2"));
   assert.ok(!o2.includes("Your turn"));
@@ -96,10 +112,13 @@ test("formatState last_result", () => {
   const out = formatState(state({ last_result: result("p2") }), "g");
   assert.ok(out.includes("only 1 five"));
   assert.ok(out.includes("1 2") && out.includes("6 6 3"));
+  assert.ok(out.includes("Last round:") && out.includes("You had: 1 2") && out.includes("p2 had: 6 6 3"));
+  assert.ok(out.indexOf("Your turn") < out.indexOf("Last round:"));
 });
 test("formatState game over", () => {
   assert.ok(formatState(state({ phase: "game_over", winner: "p1", turn: null }), "g").includes("You win"));
   assert.ok(formatState(state({ phase: "game_over", winner: "p2", turn: null }), "g").includes("You lose"));
+  assert.ok(formatState(state({ phase: "game_over", winner: "p2", turn: null }), "g").endsWith("Type quit to leave."));
 });
 
 test("formatBidOk", () => {
@@ -119,12 +138,14 @@ test("formatCalled", () => {
     result: result("p2"), reveal: result("p2").reveal, your_dice: [], game_over: true, winner: "p1", dice_counts: { p1: 1, p2: 0 },
   };
   assert.ok(formatCalled(over, "p1").includes("You win"));
+  assert.ok(formatCalled(over, "p1").endsWith("Type quit to leave."));
+  assert.ok(mine.includes("Your hand: 1 2") && mine.includes("p2 hand: 6 6 3"));
 });
 
 test("formatJoined", () => {
   const j: Joined = { game_id: "g", player: "p2", token: "t", your_dice: [1, 2], opponent_dice_count: 5, round: 1, first_bidder: "p2", rules };
   const out = formatJoined(j);
-  for (const x of ["You are p2", "Your dice: 1 2", "5", "You bid first"]) assert.ok(out.includes(x), x);
+  for (const x of ["You are p2", "Your dice: 1 2", "p1 has 5 dice", "You bid first", "Rules: 5 dice each"]) assert.ok(out.includes(x), x);
   assert.ok(formatJoined({ ...j, first_bidder: "p1" }).includes("p1 bids first"));
 });
 
@@ -154,4 +175,29 @@ test("parseArgs usage", () => {
   for (const a of [[], ["join"], ["frob"], ["new", "--dice"], ["new", "--dice", "x"], ["new", "--bogus", "1"]]) {
     assert.equal(parseArgs(a).kind, "usage", JSON.stringify(a));
   }
+});
+test("parseArgs stray and unknown args", () => {
+  const stray = parseArgs(["new", "3"]);
+  assert.ok(stray.kind === "usage" && stray.message.includes('unexpected argument "3"'));
+  const bogus = parseArgs(["new", "--bogus", "1"]);
+  assert.ok(bogus.kind === "usage" && bogus.message.includes('unknown option "--bogus"'));
+});
+test("USAGE and HELP text", () => {
+  assert.equal(USAGE, [
+    "usage:",
+    "  npm run play new -- [--dice N] [--first RULE] [--wilds FACE] [--start p1|p2|random]",
+    "  npm run play join <game_id>",
+    '(the "--" before the options is required, or npm swallows them)',
+  ].join("\n"));
+  assert.ok(HELP.includes("quit") && HELP.includes("no way to rejoin"));
+});
+test("callTool passes an abort signal", async () => {
+  let sig: unknown;
+  const f = (async (_u: unknown, init?: RequestInit) => { sig = init?.signal; return new Response(payload); }) as unknown as typeof fetch;
+  await callTool("http://x", "t", {}, f);
+  assert.ok(sig instanceof AbortSignal);
+});
+test("callTool timeout is a one-line network error", async () => {
+  const f = (async () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); }) as unknown as typeof fetch;
+  await assert.rejects(callTool("http://x", "t", {}, f), (e: Error) => e.message.startsWith("network error: ") && !e.message.includes("\n"));
 });

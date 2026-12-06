@@ -64,12 +64,19 @@ export async function callTool<T>(
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      signal: AbortSignal.timeout(15000),
     });
   } catch (e) {
     const err = e as { message?: string; cause?: { message?: string } };
     throw new Error(`network error: ${err.cause?.message ?? err.message ?? "request failed"}`);
   }
-  const body = await res.text();
+  let body: string;
+  try {
+    body = await res.text();
+  } catch (e) {
+    const err = e as { message?: string };
+    throw new Error(`network error: ${err.message ?? "request failed"}`);
+  }
   const dataLines = body.split("\n").filter((l) => l.startsWith("data:"));
   const raw = dataLines.length > 0 ? dataLines[dataLines.length - 1].slice(5).trim() : body;
   type Rpc = {
@@ -101,8 +108,9 @@ export type Start =
 
 export const USAGE = [
   "usage:",
-  "  play new [--dice N] [--first RULE] [--wilds FACE] [--start p1|p2]",
-  "  play join <game_id>",
+  "  npm run play new -- [--dice N] [--first RULE] [--wilds FACE] [--start p1|p2|random]",
+  "  npm run play join <game_id>",
+  '(the "--" before the options is required, or npm swallows them)',
 ].join("\n");
 
 export function parseArgs(argv: string[]): Start {
@@ -115,6 +123,9 @@ export function parseArgs(argv: string[]): Start {
   const config: Extract<Start, { kind: "new" }>["config"] = {};
   for (let i = 0; i < rest.length; i += 2) {
     const flag = rest[i];
+    if (!["--dice", "--first", "--wilds", "--start"].includes(flag)) {
+      return usage(flag.startsWith("--") ? `unknown option "${flag}"` : `unexpected argument "${flag}"`);
+    }
     const value = rest[i + 1];
     if (value === undefined) return usage(`${flag} needs a value`);
     if (flag === "--dice" || flag === "--wilds") {
@@ -122,8 +133,7 @@ export function parseArgs(argv: string[]): Start {
       if (flag === "--dice") config.dice_count = Number(value);
       else config.wilds = Number(value);
     } else if (flag === "--first") config.first_bid_rule = value;
-    else if (flag === "--start") config.starting_player = value;
-    else return usage(`unknown flag "${flag}"`);
+    else config.starting_player = value;
   }
   return { kind: "new", config };
 }
@@ -137,36 +147,51 @@ export const HELP = [
   "lie                  call the opponent a liar",
   "check                show the current game state",
   "help                 show this help",
-  "quit                 leave the game",
+  "quit                 leave the game (permanent: there is no way to rejoin the seat)",
 ].join("\n");
 
-function formatReveal(r: RoundResult, me: Side): string {
+const diceN = (n: number) => `${n} ${n === 1 ? "die" : "dice"}`;
+const QUIT_HINT = "Type quit to leave.";
+
+export function formatRules(r: Rules): string {
+  const wilds = r.wilds === null ? "no wilds" : `${r.wilds}s wild`;
+  return `Rules: ${r.dice_count} dice each, ${wilds}, leader: ${r.first_bid_rule}`;
+}
+
+function formatReveal(r: RoundResult, me: Side, previous: boolean): string {
   const youCalled = r.called_by === me ? "You" : r.called_by;
+  const own = previous ? "You had" : "Your hand";
+  const theirs = previous ? `${other(me)} had` : `${other(me)} hand`;
   return [
+    ...(previous ? ["Last round:"] : []),
     `${youCalled} called on ${bidStr(r.bid)}: ${r.reason}`,
-    `  Your hand: ${dice(r.reveal[me])}`,
-    `  ${other(me)} hand: ${dice(r.reveal[other(me)])}`,
+    `  ${own}: ${dice(r.reveal[me])}`,
+    `  ${theirs}: ${dice(r.reveal[other(me)])}`,
     r.loser === me ? "You lose a die." : `${r.loser} loses a die.`,
   ].join("\n");
 }
 
 export function formatState(s: State, gameId: string): string {
   if (s.phase === "awaiting_join") {
-    return `Game ${gameId}: Waiting for an opponent to join. Share the game id: ${gameId}`;
+    return [
+      `Game ${gameId}: Waiting for an opponent to join. Share the game id: ${gameId}`,
+      formatRules(s.rules),
+    ].join("\n");
   }
   const me = s.player;
   const opp = other(me);
-  const lines = [`Game ${gameId} — round ${s.round}`];
-  if (s.last_result) lines.push(formatReveal(s.last_result, me));
+  const lines = [`Round ${s.round}`, formatRules(s.rules)];
   if (s.phase === "game_over") {
+    if (s.last_result) lines.push(formatReveal(s.last_result, me, false));
     lines.push(s.winner === me ? "Game over. You win!" : "Game over. You lose.");
+    lines.push(QUIT_HINT);
     return lines.join("\n");
   }
   lines.push(`Your dice: ${dice(s.your_dice)}`);
-  lines.push(`${opp} has ${s.dice_counts[opp]} dice`);
-  const last = s.bids[s.bids.length - 1];
-  lines.push(last ? `${last.player} bid ${bidStr(last)}` : "No bids yet");
+  lines.push(`${opp} has ${diceN(s.dice_counts[opp])}`);
+  lines.push(s.bids.length > 0 ? `Bids: ${s.bids.map((b) => `${b.player} ${bidStr(b)}`).join(", ")}` : "No bids yet");
   lines.push(s.turn === me ? "Your turn" : `Waiting on ${s.turn ?? opp}`);
+  if (s.last_result) lines.push(formatReveal(s.last_result, me, true));
   return lines.join("\n");
 }
 
@@ -177,13 +202,14 @@ export function formatBidOk(b: BidOk, me: Side): string {
 }
 
 export function formatCalled(c: Called, me: Side): string {
-  const lines = [formatReveal(c.result, me)];
+  const lines = [formatReveal(c.result, me, false)];
   if ("game_over" in c) {
     lines.push(c.winner === me ? "Game over. You win!" : "Game over. You lose.");
+    lines.push(QUIT_HINT);
   } else {
     lines.push(`Round ${c.round}`);
     lines.push(`Your dice: ${dice(c.your_dice)}`);
-    lines.push(`${other(me)} has ${c.opponent_dice_count} dice`);
+    lines.push(`${other(me)} has ${diceN(c.opponent_dice_count)}`);
     lines.push(c.first_bidder === me ? "You bid first" : `${c.first_bidder} bids first`);
   }
   return lines.join("\n");
@@ -192,8 +218,9 @@ export function formatCalled(c: Called, me: Side): string {
 export function formatJoined(j: Joined): string {
   return [
     `You are ${j.player} in game ${j.game_id}`,
+    formatRules(j.rules),
     `Your dice: ${dice(j.your_dice)}`,
-    `p1 has ${j.opponent_dice_count} dice`,
+    `p1 has ${diceN(j.opponent_dice_count)}`,
     j.first_bidder === j.player ? "You bid first" : `${j.first_bidder} bids first`,
   ].join("\n");
 }

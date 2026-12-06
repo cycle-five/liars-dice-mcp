@@ -39,10 +39,11 @@ let closed = false;
 rl.on("close", () => { closed = true; });
 const prompt = () => { if (!closed) rl.prompt(); };
 prompt();
+let quit = false;
 for await (const line of rl) {
   const cmd = parseCommand(line);
   try {
-    if (cmd.kind === "quit") break;
+    if (cmd.kind === "quit") { quit = true; break; }
     else if (cmd.kind === "invalid") console.log(cmd.message);
     else if (cmd.kind === "help") console.log(HELP);
     else if (cmd.kind === "check") {
@@ -58,4 +59,5 @@ for await (const line of rl) {
   }
   prompt();
 }
+if (!quit) console.log();
 rl.close();

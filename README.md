@@ -52,7 +52,7 @@ Point any MCP client at `https://<your-worker>.workers.dev/mcp`.
 Play one seat from a terminal (Node 24+, no build step):
 
 ```sh
-npm run play new -- [--dice N] [--first RULE] [--wilds FACE] [--start p1|p2]
+npm run play new -- [--dice N] [--first RULE] [--wilds FACE] [--start p1|p2|random]
 npm run play join <game_id>
 ```
 
@@ -62,6 +62,8 @@ npm run play join <game_id>
 - `lie` calls the opponent a liar
 - `check` shows the current game state
 - `help`, `quit`
+
+The `--` before the options is required, or npm swallows them. `quit` is permanent: there is no way to rejoin the seat.
 
 The client talks to `https://liars-dice-mcp.lothrop.workers.dev/mcp` by default; set `LIARS_DICE_URL` to point at another server (e.g. `wrangler dev`).
 
