@@ -34,6 +34,8 @@ Identity is a per-game token issued by `new_game` / `join_game`. The Durable Obj
 src/game.ts    pure game logic — no IO, unit-testable anywhere
 src/do.ts      GameDO: one Durable Object per game, the source of truth
 src/worker.ts  stateless MCP server (agents createMcpHandler) wiring tools to the DO
+cli/lib.ts     terminal client logic: arg/command parsing, MCP calls, formatting
+cli/play.ts    terminal client: the interactive prompt (plain Node, not in the Worker)
 ```
 
 ## Deploy
@@ -44,3 +46,25 @@ npx wrangler deploy
 ```
 
 Point any MCP client at `https://<your-worker>.workers.dev/mcp`.
+
+## Play from a terminal
+
+Play one seat from a terminal (Node 24+, no build step):
+
+```sh
+npm run play new -- [--dice N] [--first RULE] [--wilds FACE] [--start p1|p2|random]
+npm run play join <game_id>
+```
+
+`new` creates a game and prints its id; give the id to your opponent, who runs `join`. At the `>` prompt:
+
+- `bid <count> <face>` (or just `3 5`) places a bid
+- `lie` calls the opponent a liar
+- `check` shows the current game state
+- `help`, `quit`
+
+The `--` before the options is required, or npm swallows them. `quit` is permanent: there is no way to rejoin the seat.
+
+The client talks to `https://liars-dice-mcp.lothrop.workers.dev/mcp` by default; set `LIARS_DICE_URL` to point at another server (e.g. `wrangler dev`).
+
+There is no polling: run `check` when your opponent says they've moved.
